@@ -38,7 +38,7 @@ export async function GET() {
     );
   } catch (err) {
     console.error("Failed to load votes:", err);
-    return NextResponse.json({ error: "Failed to load votes" }, { status: 500 });
+    return NextResponse.json({ error: String(err) }, { status: 500 });
   }
 }
 
