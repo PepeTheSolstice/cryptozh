@@ -19,10 +19,10 @@ async function countVotes() {
   const results = await Promise.all(
     COIN_SYMBOLS.map(async (symbol) => {
       const res = await fetch(
-        ${SUPABASE_URL}/rest/v1/votes?select=coin_symbol&coin_symbol=eq.${symbol},
+        SUPABASE_URL + "/rest/v1/votes?select=coin_symbol&coin_symbol=eq." + symbol,
         { headers: { ...headers(), Prefer: "count=exact" }, cache: "no-store" }
       );
-      if (!res.ok) throw new Error(Supabase ${res.status}: ${await res.text()});
+      if (!res.ok) throw new Error("Supabase " + res.status + ": " + (await res.text()));
       const range = res.headers.get("content-range") || "*/0";
       return [symbol, Number(range.split("/")[1]) || 0] as const;
     })
@@ -53,12 +53,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unknown coin" }, { status: 400 });
   }
   try {
-    const res = await fetch(${SUPABASE_URL}/rest/v1/votes, {
+    const res = await fetch(SUPABASE_URL + "/rest/v1/votes", {
       method: "POST",
       headers: headers(),
       body: JSON.stringify({ coin_symbol: symbol }),
     });
-    if (!res.ok) throw new Error(Supabase ${res.status}: ${await res.text()});
+    if (!res.ok) throw new Error("Supabase " + res.status + ": " + (await res.text()));
     return NextResponse.json(
       { ok: true, counts: await countVotes() },
       { status: 201, headers: { "Cache-Control": "no-store" } }
