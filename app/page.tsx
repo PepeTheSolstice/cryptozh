@@ -1,37 +1,84 @@
 
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { coins } from "./coins";
 
-const coins = [
-  { name: "Bitcoin", symbol: "BTC", icon: "₿", color: "#f7931a" },
-  { name: "Ethereum", symbol: "ETH", icon: "Ξ", color: "#8298ef" },
-  { name: "Tether", symbol: "USDT", icon: "₮", color: "#26a17b" },
-  { name: "USD Coin", symbol: "USDC", icon: "$", color: "#2775ca" },
-  { name: "BNB", symbol: "BNB", icon: "◆", color: "#f3ba2f" },
-  { name: "XRP", symbol: "XRP", icon: "✕", color: "#aeb7c2" },
-  { name: "Solana", symbol: "SOL", icon: "◎", color: "#9945ff" },
-  { name: "TRON", symbol: "TRX", icon: "△", color: "#ef0027" },
-  { name: "Hyperliquid", symbol: "HYPE", icon: "H", color: "#48d9bb" },
-  { name: "Zcash", symbol: "ZEC", icon: "ⓩ", color: "#f4b728" }
-];
+const STORAGE_KEY = "cryptozh_voted_symbol";
 
 export default function Home() {
-  const [votes, setVotes] = useState<number[]>(
-    Array(10).fill(0)
-  );
-  const [voted, setVoted] = useState<number | null>(null);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [voted, setVoted] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  function vote(index: number) {
-    if (voted !== null) return;
+  const loadVotes = useCallback(async () => {
+    try {
+      const res = await fetch("/api/votes", { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Failed to load votes");
+      setCounts(data.counts || {});
+      setError(null);
+    } catch (err) {
+      console.error(err);
+      setError("Could not load voting results. Please try again later.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-    setVotes((old) =>
-      old.map((value, i) => i === index ? value + 1 : value)
-    );
-    setVoted(index);
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved) setVoted(saved);
+    } catch {
+      // localStorage unavailable
+    }
+    loadVotes();
+  }, [loadVotes]);
+
+  async function vote(symbol: string) {
+    if (voted !== null || submitting) return;
+
+    try {
+      if (window.localStorage.getItem(STORAGE_KEY)) {
+        setVoted(window.localStorage.getItem(STORAGE_KEY));
+        return;
+      }
+    } catch {
+      // localStorage unavailable
+    }
+
+    setSubmitting(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/votes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ coin_symbol: symbol }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Failed to save vote");
+
+      try {
+        window.localStorage.setItem(STORAGE_KEY, symbol);
+      } catch {
+        // localStorage unavailable
+      }
+      setVoted(symbol);
+      await loadVotes();
+    } catch (err) {
+      console.error(err);
+      setError("Your vote could not be saved. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
+  const votes = coins.map((coin) => counts[coin.symbol] ?? 0);
   const totalVotes = votes.reduce((a, b) => a + b, 0);
+  const votedCoin = coins.find((coin) => coin.symbol === voted);
 
   return (
     <main>
@@ -87,8 +134,8 @@ export default function Home() {
               <small>Community</small>
             </div>
             <div>
-              <strong>{totalVotes}</strong>
-              <small>Demo Votes</small>
+              <strong>{loading ? "…" : totalVotes}</strong>
+              <small>Total Votes</small>
             </div>
           </div>
         </div>
@@ -111,7 +158,7 @@ export default function Home() {
             <h2>Top 10 Crypto Coins</h2>
             <p>Choose one cryptocurrency to support.</p>
           </div>
-          <span className="live-label">● LIVE VOTING DEMO</span>
+          <span className="live-label">● LIVE VOTING</span>
         </div>
 
         <div className="coin-grid">
@@ -131,30 +178,34 @@ export default function Home() {
               <p className="symbol">{coin.symbol}</p>
 
               <div className="vote-count">
-                <strong>{votes[index]}</strong>
+                <strong>{loading ? "…" : votes[index]}</strong>
                 <span>votes</span>
               </div>
 
               <button
                 className="vote-button"
-                onClick={() => vote(index)}
-                disabled={voted !== null}
+                onClick={() => vote(coin.symbol)}
+                disabled={voted !== null || submitting}
               >
-                {voted === index
+                {voted === coin.symbol
                   ? "✓ Voted"
                   : voted !== null
                   ? "Voting closed"
+                  : submitting
+                  ? "Submitting…"
                   : "Vote Now"}
               </button>
             </article>
           ))}
         </div>
 
-        {voted !== null && (
+        {votedCoin && (
           <p className="success-message">
-            Thank you! Your demo vote for {coins[voted].name} has been counted.
+            Thank you! Your vote for {votedCoin.name} has been counted.
           </p>
         )}
+
+        {error && <p className="error-message">{error}</p>}
       </section>
 
       <section className="results-section" id="results">
@@ -170,7 +221,7 @@ export default function Home() {
             .map((coin) => (
               <div className="result-row" key={coin.symbol}>
                 <span>{coin.name}</span>
-                <strong>{coin.votes} votes</strong>
+                <strong>{loading ? "…" : `${coin.votes} votes`}</strong>
               </div>
             ))}
         </div>
